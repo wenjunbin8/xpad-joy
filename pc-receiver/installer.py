@@ -118,6 +118,35 @@ def write_uninstall_info(install_dir):
         return "登记失败：%s（不影响卸载，靠目录和快捷方式也能认位置）" % exc
 
 
+def xna_class_state():
+    """XnaComposite（Xbox 360 类驱动）在不在驱动存储里。不在 → 虚拟手柄那个设备节点绑不上驱动
+    （Problem 31），Steam/XInput 看不到手柄；ViGEmBus 自己的 inf 是 Class=System，只管总线。
+    返回 (已登记的包名, 说明)。"""
+    code, msg = run(["pnputil", "/enum-drivers", "/class", "XnaComposite"], timeout=60)
+    if not msg:
+        return "", "读不到（可能要管理员）"
+    if "No published driver packages" in msg:
+        return "", "没登记"
+    for line in msg.splitlines():
+        if "Published Name" in line and ":" in line:
+            return line.split(":", 1)[1].strip(), "已登记"
+    return "", "读不到"
+
+
+def xna_class_inf():
+    """Windows 自带的 xusb22.inf（Class=XnaComposite）在 FileRepository 里的路径；没有就返回 ''。"""
+    base = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "DriverStore", "FileRepository")
+    try:
+        for name in os.listdir(base):
+            if name.startswith("xusb22.inf"):
+                inf = os.path.join(base, name, "xusb22.inf")
+                if os.path.exists(inf):
+                    return inf
+    except Exception:
+        pass
+    return ""
+
+
 def is_admin():
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
@@ -604,7 +633,23 @@ class Installer:
         else:
             self.log_async("[驱动] 服务键在但没跑：要管理员跑 sc config ViGEmBus start= demand 然后重启；"
                            "设备管理器里那个总线节点不能报 Problem 31（跑完安装程序不一定能修设备节点，这一条要重启）")
-
+        # 光有服务不够：虚拟手柄那个设备节点要靠 XnaComposite（Xbox 360 类）绑驱动，缺了就报 Problem 31
+        pkg, how = xna_class_state()
+        self.log_async("[类驱动] XnaComposite（Xbox 360 类）：%s" % how)
+        if not pkg:
+            inf = xna_class_inf()
+            if not inf:
+                self.log_async("[类驱动] 驱动存储里没有 Windows 自带的 xusb22.inf（Class=XnaComposite）：这条补不了")
+            else:
+                if not is_admin():
+                    self.log_async("[类驱动] 这一步要管理员（会弹一次 UAC）")
+                self.log_async("[类驱动] 用 %s 把类入口补回来（pnputil /add-driver … /install）…" % inf)
+                code2, msg2 = run(["pnputil", "/add-driver", inf, "/install"], timeout=180)
+                self.log_async("[类驱动] 退出码 %d：%s" % (code2, msg2 or "无输出"))
+                pkg2, how2 = xna_class_state()
+                self.log_async("[类驱动] 再查一次：%s%s" % (how2, ("（%s）" % pkg2) if pkg2 else ""))
+        self.log_async("[类驱动] 补完要重启一次，那个报 Problem 31 的设备节点才会重建；"
+                       "重启后客户端才能建出虚拟手柄（Steam 看的是 XInput 那一侧）")
 
     def quit(self):
         self.root.destroy()
