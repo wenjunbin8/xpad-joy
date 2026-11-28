@@ -295,7 +295,9 @@ struct Gamepad {
       }
       r.nx = px;
       r.ny = py;
-      controller.state.setStick(slot.name === '左摇杆', Math.round(px * 127), Math.round(py * 127));
+      // Y 取反再发：XInput 的 sThumbLY / sThumbRY 是「向上为正」，而屏幕坐标 y 向下为正。
+      // 帽还按屏幕方向画（跟着手指走），只有发出去的包里那个 Y 反。
+      controller.state.setStick(slot.name === '左摇杆', Math.round(px * 127), Math.round(-py * 127));
       return;
     }
     if (slot.kind === KIND_TRIGGER) {
