@@ -1,11 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import vgamepad.win.vigem
+
+# vgamepad 依赖的 ViGEmClient 那块要打进包；路径按构建机的安装位置算，不写死某台机器
+VIGEM_DIR = os.path.dirname(os.path.abspath(vgamepad.win.vigem.__file__))
 
 
 a = Analysis(
     ['client.py'],
     pathex=[],
     binaries=[],
-    datas=[('icon.ico', '.'), ('C:/Users/26397/AppData/Local/Programs/Python/Python314/Lib/site-packages/vgamepad/win/vigem', 'vgamepad/win/vigem')],
+    datas=[('icon.ico', '.'), (VIGEM_DIR, 'vgamepad/win/vigem')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

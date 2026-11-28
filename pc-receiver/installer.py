@@ -8,11 +8,13 @@ Xpad-joy 电脑客户端 安装引导（窗口版，中文界面）
   py -3 -m PyInstaller --onefile --windowed --name Xpad-joy-Installer ^
       --add-data "Xpad-joy.exe;." --add-data "vendor/ViGEmBus_1.22.0_x64_x86_arm64.exe;." installer.py
 
-界面只有：驱动状态、安装位置（可选）、桌面快捷方式勾选项、安装 / 退出 两个按钮、日志区。
+界面只有：驱动状态、安装位置（可选）、桌面快捷方式勾选项、安装 / 装驱动 / 退出 三个按钮、日志区。
 点「安装」就做三件事：
   1) 把客户端 Xpad-joy.exe 复制到安装位置（+ 安装说明.txt）；
   2) 勾了「桌面快捷方式」才建桌面 .lnk（用 PowerShell 的 WScript.Shell COM）；
-  3) 检测不到 ViGEmBus 驱动时，静默跑内置的驱动安装程序。
+  3) 不管驱动之前有没有装过，都把内置的驱动安装程序复制到安装位置并打开它的图形界面，
+     用户在弹出来的窗口里自己点完（这个包的静默安装经常被权限卡住），点完再检测一次，
+     顺带查 XnaComposite（Xbox 360 类）驱动在不在，缺就用 Windows 自带的 xusb22.inf 补。
 卸载用另一个程序：uninstaller.py / Xpad-joy-Uninstaller.exe（只删我们自己放进去的文件和桌面
 快捷方式，不碰驱动）。不 pip install 任何东西，也不联网：驱动安装程序是打包时打进 exe 的
 （官方 nefarius/ViGEmBus release v1.22.0 的 ViGEmBus_1.22.0_x64_x86_arm64.exe，SHA256 见 README）。
@@ -290,7 +292,9 @@ def readme_text(install_dir, driver):
         "厂商手机要装厂商驱动。PATH 里没有 adb 时，客户端会找安装位置里这份 adb.exe。",
         "5. 虚拟手柄要靠 ViGEmBus 驱动：%s" % ("本机已装（%s）" % (driver.get("state") or "已安装")),
         "   没驱动时客户端其它部分照常，只是游戏里看不到手柄。",
-        "   要重装驱动：https://github.com/nefarius/ViGEmBus/releases（v1.22.0，要管理员）。",
+        "   驱动安装程序（%s）已经复制到安装位置，以后要重装直接双击它（要管理员）；"
+        "装完要重启一次，那个设备节点才会重建（Problem 31 就是没重启/类驱动没绑上）。"
+        "失败原因看安装位置里的 xjoy-vigem.log。" % DRIVER_FILE,
         "6. 卸载：双击同目录的 Xpad-joy-Uninstaller.exe（它会自己认安装位置，不用你选）—— 删我们放进去的"
         "文件（含 adb 那三个）、桌面快捷方式和注册表里那条登记；界面里勾了「卸载 ViGEmBus 驱动」才会动驱动"
         "（要管理员、弹一次 UAC）；它也会把自己和空目录删掉（靠一条临时副本收尾）。",
@@ -366,6 +370,9 @@ class Installer:
         self.install_button = tk.Button(buttons, text="安装", bg=ACCENT, fg=INK, activebackground=CARD,
                                         activeforeground=INK, relief=tk.FLAT, width=10, command=self.start_install)
         self.install_button.pack(side=tk.LEFT)
+        self.driver_button = tk.Button(buttons, text="装驱动（自己点着装）", bg=CARD, fg=INK, activebackground=ACCENT,
+                                       activeforeground=INK, relief=tk.FLAT, width=22, command=self.run_driver_now)
+        self.driver_button.pack(side=tk.LEFT, padx=(8, 0))
         tk.Button(buttons, text="退出", bg=CARD, fg=INK, activebackground=ACCENT, activeforeground=INK,
                   relief=tk.FLAT, width=10, command=self.quit).pack(side=tk.LEFT, padx=(8, 0))
 
@@ -571,40 +578,59 @@ class Installer:
                        "官方 Google USB driver（含 android_winusb.inf，只覆盖 Google 设备）："
                        "https://developer.android.com/tools/releases/platform-tools")
 
+    def run_driver_now(self):
+        """按钮：打开驱动安装程序（图形界面），用户在弹出来的窗口里自己点完；点完再检测一次。"""
+        base = self.target_dir()
+        self.driver_button.config(state=tk.DISABLED, text="驱动安装程序中…")
+        self.set_status("状态：驱动安装程序已打开（在那个窗口里点 安装/下一步）")
+        threading.Thread(target=self._driver_thread, args=(base,), daemon=True).start()
+
+    def _driver_thread(self, base):
+        try:
+            self.install_driver(base)
+        finally:
+            self.on_main(lambda: self.driver_button.config(state=tk.NORMAL, text="装驱动（自己点着装）"))
+
+    def run_driver_setup(self, setup, log_path):
+        """打开驱动安装程序的图形界面让用户自己点（这个包认图形界面：只带 /log，不静默）。
+        非管理员时弹一次 UAC。返回 (退出码, 输出)。"""
+        elevated = "" if is_admin() else " -Verb RunAs"
+        if log_path:
+            args = "/log %s" % ps_quote(log_path)
+            cmd = "Start-Process -FilePath %s -ArgumentList %s%s -Wait" % (
+                ps_quote(setup), ps_quote(args), elevated)
+        else:
+            cmd = "Start-Process -FilePath %s%s -Wait" % (ps_quote(setup), elevated)
+        return run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], timeout=1200)
+
     def install_driver(self, log_dir=None):
-        """每次都跑一遍驱动安装程序（不管之前有没有装过），全程静默；要管理员（非管理员时弹一次 UAC）。"""
+        """把驱动安装程序复制到安装位置，然后打开它的图形界面让用户自己点（不再静默），点完再检测一次。"""
         setup = res_path(DRIVER_FILE)
         if not os.path.exists(setup):
-            self.log_async("[驱动] 引导里没有驱动安装程序：只能自己下 https://github.com/nefarius/ViGEmBus/releases")
+            self.log_async("[驱动] 引导里没有驱动安装程序（打包时 --add-data 没带 vendor 里那份）："
+                           "只能自己下 https://github.com/nefarius/ViGEmBus/releases")
             return
-        if self.driver["installed"]:
-            self.log_async("[驱动] 已经装了（%s）→ 按你说的照样跑一遍安装程序（覆盖装/修复）"
-                           % (self.driver.get("state") or "已安装"))
-        if not is_admin():
-            self.log_async("[驱动] 当前不是管理员：这一步会弹一次 UAC 确认")
-        # 从二进制里读出来的开关是 WiX burn 那一套：/quiet /qn /passive /qb /norestart /log（没有 /S、/silent）
-        # 退出码：0 = 跑完；3010 = 跑完但要重启；其他 = 开关不认或装失败
         base = log_dir or os.environ.get("TEMP", "")
+        if base:
+            try:
+                dst = os.path.join(base, DRIVER_FILE)
+                shutil.copy2(setup, dst)
+                setup = dst
+                self.log_async("[驱动] 驱动安装程序已复制到 %s（以后可以直接双击）" % dst)
+            except Exception as exc:
+                self.log_async("[驱动] 复制失败（%s）：直接用引导里自带的那份" % exc)
+        if self.driver["installed"]:
+            self.log_async("[驱动] 已经装了（%s）→ 照样打开安装程序，你在弹出来的窗口点 安装/下一步"
+                           % (self.driver.get("state") or "已安装"))
+        else:
+            self.log_async("[驱动] 没检测到驱动 → 打开安装程序，你在弹出来的窗口点 安装/下一步")
+        if not is_admin():
+            self.log_async("[驱动] 当前不是管理员：会弹一次 UAC，然后安装程序窗口出现（要看着点完）")
         log_path = os.path.join(base, "xjoy-vigem.log") if base else ""
-        switch_sets = (["/quiet", "/norestart"], ["/qn", "/norestart"], ["/passive", "/norestart"], ["/S"], ["/silent"])
-        run_code = None
-        used = ""
-        for flags in switch_sets:
-            args = list(flags)
-            if log_path:
-                args += ["/log", log_path]
-            self.log_async("[驱动] 静默安装，试 %s …" % " ".join(args))
-            if is_admin():
-                code, result = run([setup] + args, timeout=600)
-            else:
-                cmd = "Start-Process -FilePath %s -ArgumentList %s -Verb RunAs -Wait" % (
-                    ps_quote(setup), ps_quote(" ".join(args)))
-                code, result = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], timeout=600)
-            self.log_async("[驱动] 退出码 %d：%s" % (code, result or "无输出"))
-            if code in (0, 3010):
-                run_code = code
-                used = " ".join(args)
-                break
+        code, result = self.run_driver_setup(setup, log_path)
+        self.log_async("[驱动] 安装程序退出码 %d：%s" % (code, result or "无输出"))
+        if code == 3010:
+            self.log_async("[驱动] 安装程序说要走一次重启（退出码 3010）：重启后驱动才真正上去")
         if log_path and os.path.exists(log_path):
             try:
                 with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -615,15 +641,9 @@ class Installer:
                 self.log_async("[驱动·日志] 读 %s 失败：%s" % (log_path, exc))
         self.recheck()
         info = self.driver
-        if run_code is None:
-            self.log_async("[驱动] 每个开关都没跑通（试过的：%s）。这个包只认图形界面时的办法：管理员双击 "
-                           "%s 点完，再重启。" % (" / ".join(" ".join(s) for s in switch_sets), setup))
-            return
-        self.log_async("[驱动] 按 %s 跑完（退出码 %d）" % (used, run_code))
-        if run_code == 3010:
-            self.log_async("[驱动] 安装程序说要走一次重启（退出码 3010）：重启后驱动才真正上去")
         if not info["installed"]:
-            self.log_async("[驱动] 跑完了但检测还是没装：看上面那几行驱动日志（多半是权限或设备节点没重建）")
+            self.log_async("[驱动] 点完还是没装上：看上面那几行驱动日志（多半是 UAC 没批、被安全软件拦、"
+                           "或者客户端还开着占着驱动）；再点一次那个「装驱动」按钮")
             return
         state = info.get("state") or "-"
         self.log_async("[驱动] 跑完后的状态：%s（启动类型 %s，来源 %s）"
@@ -656,7 +676,7 @@ class Installer:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Xpad-joy 安装引导：检测 ViGEmBus 驱动 + 选安装位置 + 静默安装")
+    ap = argparse.ArgumentParser(description="Xpad-joy 安装引导：检测 ViGEmBus 驱动 + 选安装位置 + 打开驱动安装程序让用户自己点")
     ap.add_argument("--check", action="store_true", help="只检测驱动，不打开窗口（给脚本用）")
     ap.add_argument("--install-dir", default=None, help="默认安装位置（不填用 %%LOCALAPPDATA%%\\Xpad-joy）")
     args = ap.parse_args()
