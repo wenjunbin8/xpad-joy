@@ -5,7 +5,11 @@ import { layout } from '../common/LayoutConfig';
 import { UDP_PORT } from '../common/Protocol';
 import { openPrefs, getStr, getNum, getBool, put } from '../common/Prefs';
 import { BG, CARD, PANEL, ACCENT, LINE, INK, DIM } from '../common/Palette';
-import { applyOrientation, setSystemBars, syncBarColors } from '../common/AppCtx';
+import { applyOrientation, setSystemBars, syncBarColors, openUrl } from '../common/AppCtx';
+
+/** 第一屏底下那两个跳转（按你说的固定，不改地址） */
+const GITHUB_URL: string = 'https://github.com/wenjunbin8/xpad-joy';
+const LANZOU_URL: string = 'https://wwazv.lanzout.com/iFefV4ho8nhe';
 
 /** 体感幅度：转多少度 = 摇杆满量程，和安卓端同一批限制 */
 const MIN_DEG: number = 3;
@@ -14,7 +18,8 @@ const DEFAULT_DEG: number = 8;
 
 /**
  * 第一屏：连接状态（只显示已连接 / 未连接）、走哪条路（hdc（USB） / Wi-Fi）、手输电脑 IP、
- * 扫码连接入口、当前布局的状态图、体感开关和幅度滑条、跳转布局页。
+ * 扫码连接入口、当前布局的状态图、体感开关和幅度滑条、跳转布局页，
+ * 底下两个跳转按钮（Github / 电脑端下载）。包格式固定紧凑包（那个开关按你说的删了）。
  */
 @Entry
 @Component
@@ -27,7 +32,6 @@ struct Index {
   @State port: number = UDP_PORT;
   @State gyroOn: boolean = false;
   @State gyroRange: number = DEFAULT_DEG;
-  @State compact: boolean = true;
   @State hint: string = '';
   @State cw: number = 0;
   @State ch: number = 0;
@@ -96,7 +100,7 @@ struct Index {
     this.port = controller.port = await getNum(p, 'pc_port', UDP_PORT);
     this.gyroOn = await getBool(p, 'gyro', false);
     this.gyroRange = clampDeg(await getNum(p, 'gyro_range', DEFAULT_DEG));
-    this.compact = controller.compact = await getBool(p, 'compact', true);
+    // 包格式固定紧凑包（那个开关按你的要求删了）：Controller.compact 默认就是 true，不再读偏好
     this.hint = '电脑上要跑 hdc rport tcp:' + this.port + ' tcp:' + this.port +
       '（方向跟 adb reverse 一致）';
 
@@ -244,6 +248,12 @@ struct Index {
 
   private say(message: string): void {
     promptAction.showToast({ message: message });
+  }
+
+  /** 跳系统浏览器（用 AppCtx 里存的 ability context，和转屏那条同一个） */
+  private async jump(url: string, label: string): Promise<void> {
+    const err = await openUrl(url);
+    this.say(err === '' ? ('已打开 ' + label) : ('打不开浏览器：' + err));
   }
 
   /**
@@ -498,19 +508,34 @@ struct Index {
         })
 
       Row({ space: 8 }) {
-        Button('紧凑包（20 字节）')
+        Button('Github')
           .fontSize(14)
-          .fontColor(this.compact ? '#FFFFFF' : INK)
-          .backgroundColor(this.compact ? ACCENT : PANEL)
+          .fontColor('#FFFFFF')
+          .backgroundColor(ACCENT)
           .borderRadius(8)
-          .border({ width: 1, color: this.compact ? ACCENT : LINE })
           .padding({ left: 12, right: 12, top: 8, bottom: 8 })
           .onClick((): void => {
-            this.compact = !this.compact;
-            controller.setCompact(this.compact);
-            this.savePrefs('compact', this.compact);
-            this.say(this.compact ? '已切到紧凑包（20 字节）' : '已切到 JSON');
+            this.jump(GITHUB_URL, 'GitHub 项目页');
           })
+        Text('点击跳转到项目页面')
+          .fontSize(13)
+          .fontColor(DIM)
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        Button('电脑端下载')
+          .fontSize(14)
+          .fontColor('#FFFFFF')
+          .backgroundColor(ACCENT)
+          .borderRadius(8)
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .onClick((): void => {
+            this.jump(LANZOU_URL, '电脑端下载页（蓝奏云）');
+          })
+        Text('密码：Xpad')
+          .fontSize(13)
+          .fontColor(DIM)
       }
       .width('100%')
     }

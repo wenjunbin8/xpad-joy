@@ -21,7 +21,7 @@ export class Controller {
 
   link: number = LINK_WIFI;
   port: number = UDP_PORT;
-  /** 紧凑包开关（默认 true，走偏好 compact） */
+  /** 包格式：固定紧凑包（第一屏那个开关按你的要求删了，偏好 key「compact」不再读） */
   compact: boolean = true;
 
   /** 改了开关要马上作用到正在用的通道（不然要重连才生效） */

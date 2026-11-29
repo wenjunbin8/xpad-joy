@@ -1,4 +1,4 @@
-import { common } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { BG, INK } from './Palette';
 
@@ -77,6 +77,27 @@ export async function syncBarColors(): Promise<string> {
       navigationBarContentColor: INK
     };
     await win.setWindowSystemBarProperties(props);
+    return '';
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+/**
+ * 用系统默认浏览器打开网页（want.action = ohos.want.action.viewData，http(s) 由浏览器接）。
+ * 返回 '' = 已跳过去；否则是失败原因（没有 ability context，或者没有能处理这个 uri 的应用）。
+ * 第一屏底下那两个按钮（Github / 电脑端下载）用的就是这条。
+ */
+export async function openUrl(url: string): Promise<string> {
+  if (abilityCtx === null) {
+    return '没有 ability context（EntryAbility 没跑到 onCreate）';
+  }
+  try {
+    const want: Want = {
+      uri: url,
+      action: 'ohos.want.action.viewData'
+    };
+    await abilityCtx.startAbility(want);
     return '';
   } catch (e) {
     return (e as Error).message;
