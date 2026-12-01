@@ -21,6 +21,12 @@
     <string name="gyro_range">体感幅度</string>
     <string name="battery_opt">忽略电池优化</string>
 
+    <!-- 第一屏底下两个跳转（点按钮用系统浏览器打开） -->
+    <string name="jump_github">Github</string>
+    <string name="jump_github_hint">点击跳转到项目页面</string>
+    <string name="jump_download">电脑端下载</string>
+    <string name="jump_download_hint">密码：Xpad</string>
+
     <!-- 扫码连接：优先 Google Play 服务，失败才用本机相机 -->
     <string name="scan_qr">扫码连接</string>
     <string name="qr_title">扫描二维码</string>

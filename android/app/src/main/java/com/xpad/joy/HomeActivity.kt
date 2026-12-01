@@ -24,6 +24,7 @@ import android.widget.Toast
  *
  * 体感这块在第一屏只有「体感幅度」滑块（转多少度 = 摇杆满量程，3–90°）。
  * 回正按钮在手柄屏里（打游戏的时候点得到），存进 prefs `gyro_ref`。
+ * 底下还有两个跳转按钮（Github / 电脑端下载），点一下用系统浏览器打开（和鸿蒙端同一批地址）。
  */
 class HomeActivity : Activity() {
 
@@ -125,6 +126,8 @@ class HomeActivity : Activity() {
         linkAdbButton.setOnClickListener { setLink(Controller.LINK_ADB) }
         findViewById<Button>(R.id.home_enter).setOnClickListener { openGamepad() }
         findViewById<Button>(R.id.home_customize).setOnClickListener { openLayout() }
+        findViewById<Button>(R.id.jump_github).setOnClickListener { openBrowser(GITHUB_URL, "Github 项目页") }
+        findViewById<Button>(R.id.jump_download).setOnClickListener { openBrowser(DOWNLOAD_URL, "电脑端下载页（蓝奏云）") }
 
         render()
     }
@@ -325,12 +328,26 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** 用系统默认浏览器打开网页（ACTION_VIEW + https，和鸿蒙端 AppCtx.openUrl 同一作用）；打不开就 Toast 说清楚 */
+    private fun openBrowser(url: String, label: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            say("已打开 " + label)
+        } catch (t: Throwable) {
+            Log.e(TAG, "打开浏览器失败", t)
+            say("打不开浏览器：" + (t.message ?: "没有能处理 http 的应用"))
+        }
+    }
+
     private fun say(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     companion object {
         private const val TAG = "XjoyHome"
+        // 第一屏底下两个跳转（和鸿蒙端 Index.ets 同一批地址）
+        private const val GITHUB_URL = "https://github.com/wenjunbin8/xpad-joy"
+        private const val DOWNLOAD_URL = "https://wwazv.lanzout.com/iFefV4ho8nhe"
         private const val MIN_DEG = 3
         private const val MAX_DEG = 90
         private const val DEFAULT_DEG = 8
